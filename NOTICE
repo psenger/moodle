@@ -1,0 +1,10 @@
+# Credits and Acknowledgments
+
+This Docker Compose configuration uses the following software:
+
+- **Moodle** - Licensed under GPL v3 (https://moodle.org)
+- **MariaDB** - Licensed under GPL v2 (https://mariadb.org)
+- **PHP** - Licensed under PHP License v3.01 (https://www.php.net)
+
+This repository contains only the Docker Compose configuration files. 
+All software components retain their original licenses.

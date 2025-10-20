@@ -1,0 +1,34 @@
+# Environment variables
+.env
+
+# Persistent data directories - keep the folders but ignore contents
+database/*
+!database/.gitkeep
+
+moodle_app/*
+!moodle_app/.gitkeep
+
+moodle_content/*
+!moodle_content/.gitkeep
+
+# Docker
+docker-compose.override.yml
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Backup files
+*.tar.gz
+*.zip
+*.bak

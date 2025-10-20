@@ -1,72 +1,89 @@
-version: '3.8'
+FROM php:8.2-apache
 
-services:
-  mariadb:
-    image: mariadb:11.2
-    container_name: moodle-mariadb
-    restart: unless-stopped
-    env_file:
-      - .env
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-file-format=Barracuda --innodb-file-per-table=1 --innodb-large-prefix=1
-    volumes:
-      - ./database:/var/lib/mysql
-    networks:
-      - moodle-network
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    libpng-dev \
+    libjpeg-dev \
+    libfreetype6-dev \
+    libzip-dev \
+    libicu-dev \
+    libxml2-dev \
+    libcurl4-openssl-dev \
+    libonig-dev \
+    ghostscript \
+    cron \
+    git \
+    unzip \
+    curl \
+    netcat-openbsd \
+    && rm -rf /var/lib/apt/lists/*
 
-  moodle:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: moodle-app
-    restart: unless-stopped
-    depends_on:
-      mariadb:
-        condition: service_healthy
-    env_file:
-      - .env
-    environment:
-      MOODLE_DB_HOST: mariadb
-      MOODLE_DB_NAME: ${MYSQL_DATABASE}
-      MOODLE_DB_USER: ${MYSQL_USER}
-      MOODLE_DB_PASSWORD: ${MYSQL_PASSWORD}
-      MOODLE_DB_TYPE: mariadb
-      MOODLE_DB_PORT: 3306
-      MOODLE_WWW_ROOT: ${MOODLE_WWW_ROOT}
-      MOODLE_DATA_ROOT: /var/moodledata
-      MOODLE_ADMIN_USER: ${MOODLE_ADMIN_USER}
-      MOODLE_ADMIN_PASSWORD: ${MOODLE_ADMIN_PASSWORD}
-      MOODLE_ADMIN_EMAIL: ${MOODLE_ADMIN_EMAIL}
-      MOODLE_SITE_FULLNAME: ${MOODLE_SITE_FULLNAME}
-      MOODLE_SITE_SHORTNAME: ${MOODLE_SITE_SHORTNAME}
-    ports:
-      - "${MOODLE_PORT:-8080}:80"
-    volumes:
-      # Use named volume for app code (persists, but not on host)
-      - moodle_app:/var/www/html
-      # Host mount for user content
-      - ./moodle_content:/var/moodledata
-    networks:
-      - moodle-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost/"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 90s
+# Configure PHP extensions
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j$(nproc) \
+    gd \
+    mysqli \
+    pdo_mysql \
+    opcache \
+    intl \
+    zip \
+    soap \
+    exif \
+    mbstring
 
-networks:
-  moodle-network:
-    driver: bridge
+# Install additional recommended extensions
+RUN pecl install redis \
+    && docker-php-ext-enable redis
 
-volumes:
-  moodle_app:
+# Configure PHP settings for Moodle
+RUN { \
+    echo 'memory_limit = 256M'; \
+    echo 'upload_max_filesize = 64M'; \
+    echo 'post_max_size = 64M'; \
+    echo 'max_execution_time = 300'; \
+    echo 'max_input_vars = 5000'; \
+    echo 'file_uploads = On'; \
+    echo 'session.save_handler = files'; \
+    echo 'session.auto_start = 0'; \
+    echo 'session.use_cookies = 1'; \
+    echo 'session.use_only_cookies = 1'; \
+    echo 'session.use_trans_sid = 0'; \
+    } > /usr/local/etc/php/conf.d/moodle.ini
+
+# Configure OPcache for Moodle
+RUN { \
+    echo 'opcache.enable = 1'; \
+    echo 'opcache.memory_consumption = 128'; \
+    echo 'opcache.max_accelerated_files = 8000'; \
+    echo 'opcache.revalidate_freq = 60'; \
+    echo 'opcache.use_cwd = 1'; \
+    echo 'opcache.validate_timestamps = 1'; \
+    echo 'opcache.save_comments = 1'; \
+    echo 'opcache.enable_file_override = 0'; \
+    } > /usr/local/etc/php/conf.d/opcache-recommended.ini
+
+# Enable Apache modules
+RUN a2enmod rewrite expires headers ssl
+
+# Set working directory
+WORKDIR /var/www/html
+
+# Download and extract Moodle
+ARG MOODLE_VERSION=501
+RUN curl -o moodle.tgz -fSL "https://packaging.moodle.org/stable${MOODLE_VERSION}/moodle-latest-${MOODLE_VERSION}.tgz" \
+    && tar -xzf moodle.tgz --strip-components=1 \
+    && rm moodle.tgz
+
+# Create moodledata directory with correct permissions
+RUN mkdir -p /var/moodledata \
+    && chown -R www-data:www-data /var/moodledata /var/www/html \
+    && chmod -R 755 /var/moodledata
+
+# Copy initialization script
+COPY docker-entrypoint.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+EXPOSE 80
+
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["apache2-foreground"]

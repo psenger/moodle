@@ -1,6 +1,24 @@
 #!/bin/bash
 set -e
 
+# If /var/www/html is empty (volume mounted but empty), copy Moodle files from image
+if [ ! -f /var/www/html/index.php ]; then
+    echo "Initializing Moodle files in volume..."
+    # The Dockerfile puts files here, now we need to check if they exist
+    if [ -d /usr/src/moodle ]; then
+        cp -rp /usr/src/moodle/* /var/www/html/
+        chown -R www-data:www-data /var/www/html
+        echo "Moodle files copied to volume!"
+    else
+        echo "ERROR: Moodle source files not found!"
+        exit 1
+    fi
+fi
+
+# Ensure correct permissions always
+chown -R www-data:www-data /var/www/html /var/moodledata
+chmod -R 755 /var/moodledata
+
 # Wait for database to be ready
 echo "Waiting for database..."
 until nc -z -v -w30 $MOODLE_DB_HOST $MOODLE_DB_PORT
@@ -10,7 +28,7 @@ do
 done
 echo "Database is ready!"
 
-# Check if config.php exists
+# Check if config.php exists (in root, not public/)
 if [ ! -f /var/www/html/config.php ]; then
     echo "Creating config.php..."
     
@@ -55,7 +73,7 @@ EOF
     # Check if Moodle needs installation
     echo "Checking if Moodle installation is needed..."
     
-    # Run Moodle CLI installer
+    # Run Moodle CLI installer (admin/cli paths are relative to root)
     if ! php /var/www/html/admin/cli/check_database_schema.php > /dev/null 2>&1; then
         echo "Installing Moodle..."
         

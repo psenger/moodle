@@ -1,47 +1,47 @@
 # Moodle Docker Setup
 
-A complete Docker setup for running **Moodle 5.0.1** from scratch with PHP 8.2 and MariaDB 10.11.
+A complete Docker setup for running **Moodle 5.0.1** from scratch with PHP 8.2 and MariaDB 11.2.
 
 ## Quick Start
 
-### 1. Clone or Download Repository
+### 1. Clone Repository
 ```bash
 git clone <your-repo-url>
 cd moodle-docker
 ```
 
-### 2. Configure Environment Variables
+### 2. Configure Environment
 ```bash
 # Copy the example environment file
 cp .env.example .env
 
-# Edit the .env file with your own values
-nano .env  # or use your preferred editor
+# Edit with your secure passwords
+nano .env
 ```
 
-**⚠️ CRITICAL:** Change ALL passwords in the `.env` file before starting!
+**⚠️ CRITICAL - Change these in `.env` before starting:**
 - `MYSQL_ROOT_PASSWORD`
 - `MYSQL_PASSWORD` (must match `MOODLE_DB_PASSWORD`)
 - `MOODLE_ADMIN_PASSWORD`
-- `MOODLE_WWW_ROOT` (update with your domain/IP if not using localhost)
+- `MOODLE_WWW_ROOT` (update if not using localhost)
 
-### 3. Build and Start Moodle
+### 3. Start Moodle
 ```bash
-# Build the Docker image (first time only)
-docker-compose build
+# Build and start (first time takes 2-3 minutes)
+docker compose up -d --build
 
-# Start the services
-docker-compose up -d
+# Watch the installation
+docker compose logs -f moodle
 ```
 
-**First startup takes 2-3 minutes** as it downloads Moodle, configures the database, and runs the installer.
-
 ### 4. Access Moodle
-Open your browser to: `http://localhost:8080`
+Open browser to: `http://localhost:8080`
 
-Login with the credentials you set in `.env`:
-- Username: (value of `MOODLE_USERNAME`)
-- Password: (value of `MOODLE_PASSWORD`)
+Login with credentials from your `.env`:
+- Username: value of `MOODLE_ADMIN_USER`
+- Password: value of `MOODLE_ADMIN_PASSWORD`
+
+Done!
 
 ## Directory Structure
 
@@ -54,12 +54,13 @@ moodle-docker/
 ├── .env.example            # Example configuration
 ├── .gitignore              # Git ignore rules
 ├── .dockerignore           # Docker ignore rules
-├── database/
-│   └── .gitkeep            # MariaDB data files (ignored by git)
-├── moodle_app/
-│   └── .gitkeep            # Moodle application code (ignored by git)
-└── moodle_content/
-    └── .gitkeep            # User uploads and course content (ignored by git)
+├── remove-data.sh          # Data cleanup script
+├── database/               # MariaDB data (host mount)
+│   └── .gitkeep
+└── moodle_content/         # User uploads (host mount)
+    └── .gitkeep
+
+Note: moodle_app/ uses a Docker named volume (not visible on host)
 ```
 
 ## Technical Specifications
@@ -73,16 +74,22 @@ moodle-docker/
 
 ```bash
 # View logs
-docker-compose logs -f
+docker compose logs -f
 
 # Stop services
-docker-compose down
+docker compose down
 
 # Restart services
-docker-compose restart
+docker compose restart
 
 # Rebuild after changes
-docker-compose up -d --build
+docker compose up -d --build
+
+# Access Moodle files in Docker volume
+docker compose exec moodle ls -la /var/www/html/
+
+# Copy file from Moodle volume
+docker cp moodle-app:/var/www/html/theme/mytheme ./
 ```
 
 ---
@@ -130,93 +137,88 @@ All configuration is done through the `.env` file:
 
 ---
 
-That's it! Clone, configure `.env`, and run `docker-compose up -d --build`
+That's it! Clone, configure `.env`, and run `docker compose up -d --build`
 
-## Common Commands
+## Common Commands (Extended)
 
 ```bash
 # Build the image (after Dockerfile changes)
-docker-compose build --no-cache
+docker compose build --no-cache
 
 # Start services
-docker-compose up -d
+docker compose up -d
 
 # View all logs
-docker-compose logs -f
+docker compose logs -f
 
 # View Moodle logs only
-docker-compose logs -f moodle
+docker compose logs -f moodle
 
 # View database logs only
-docker-compose logs -f mariadb
+docker compose logs -f mariadb
 
 # Stop services
-docker-compose down
+docker compose down
 
 # Restart services
-docker-compose restart
+docker compose restart
 
 # Rebuild and restart
-docker-compose up -d --build
+docker compose up -d --build
 
 # Execute commands in Moodle container
-docker-compose exec moodle bash
+docker compose exec moodle bash
 
 # Run Moodle CLI commands
-docker-compose exec moodle php admin/cli/maintenance.php --enable
+docker compose exec moodle php admin/cli/maintenance.php --enable
 ```
 
 ## Backup Your Data
 
 ```bash
 # Stop containers
-docker-compose down
+docker compose down
 
-# Backup everything
-tar -czf moodle-backup-$(date +%Y%m%d).tar.gz database/ moodle_app/ moodle_content/ .env
+# Backup database and content
+tar -czf moodle-backup-$(date +%Y%m%d).tar.gz database/ moodle_content/ .env
+
+# Backup Moodle app files from Docker volume
+docker run --rm -v moodle_moodle_app:/data -v $(pwd):/backup alpine \
+  tar czf /backup/moodle-app-$(date +%Y%m%d).tar.gz -C /data .
 
 # Restart
-docker-compose up -d
+docker compose up -d
 ```
 
 ## Security Best Practices
 
-1. **Always change default passwords** in `.env`
-2. **Never commit `.env`** to version control (add to `.gitignore`)
-3. Use strong passwords (minimum 16 characters, mixed case, numbers, symbols)
-4. Keep your `.env` file secure (set permissions: `chmod 600 .env`)
-5. Regularly update Docker images: `docker-compose pull && docker-compose up -d`
-6. For production, use HTTPS with a reverse proxy (nginx/traefik)
+1. Change all default passwords in `.env`
+2. Never commit `.env` to git
+3. Use strong passwords (16+ characters)
+4. Keep Docker images updated: `docker compose pull && docker compose up -d`
+5. For production: use HTTPS with a reverse proxy
 
 ## Troubleshooting
 
 **Containers won't start:**
 ```bash
-docker-compose logs
+docker compose logs
 ```
 
 **Database connection errors:**
 - Check passwords match in `.env`
-- View database logs: `docker-compose logs mariadb`
+- View database logs: `docker compose logs mariadb`
 
 **Start fresh (deletes all data!):**
 ```bash
-docker-compose down -v
-sudo rm -rf database/* moodle_app/* moodle_content/*
-docker-compose up -d --build
+./remove-data.sh
+docker compose up -d --build
 ```
 
-## AWS Deployment Tips
+## AWS Deployment
 
-For AWS deployment:
-1. Use an EC2 instance (t2.micro for testing, t3.small+ for production)
-2. Attach an EBS volume for persistent storage
-3. Configure Security Groups to allow ports 8080/8443
-4. Consider using RDS for MariaDB in production
-5. Use Application Load Balancer with SSL certificate for HTTPS
-6. Store `.env` in AWS Secrets Manager for better security
-
-## Support
-
-For Moodle-specific issues, visit: https://moodle.org/support/
-For Docker issues, check: https://docs.docker.com/
+1. Use EC2 instance (t3.small or larger for production)
+2. Open port 8080 in Security Groups
+3. Update `MOODLE_WWW_ROOT` in `.env` with your domain
+4. Consider RDS for database in production
+5. Use Application Load Balancer with SSL for HTTPS

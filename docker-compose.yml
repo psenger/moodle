@@ -1,5 +1,3 @@
-
-
 services:
   mariadb:
     image: mariadb:11.2
@@ -51,7 +49,9 @@ services:
     ports:
       - "${MOODLE_PORT:-8080}:80"
     volumes:
-      - ./moodle_app:/var/www/html
+      # Use named volume for app code (persists, but not on host)
+      - moodle_app:/var/www/html
+      # Host mount for user content
       - ./moodle_content:/var/moodledata
     networks:
       - moodle-network
@@ -65,3 +65,6 @@ services:
 networks:
   moodle-network:
     driver: bridge
+
+volumes:
+  moodle_app:
